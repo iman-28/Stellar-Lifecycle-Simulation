@@ -1,0 +1,584 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Stellar Lifecycle Simulation</title>
+    <style>
+      * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+      }
+
+      body {
+        background: radial-gradient(
+          ellipse at center,
+          #0a0a2e 0%,
+          #000000 100%
+        );
+        font-family: "Courier New", monospace;
+        color: #ffffff;
+        overflow: hidden;
+        height: 400vh;
+      }
+
+      #canvas {
+        display: block;
+        cursor: crosshair;
+      }
+
+      .controls {
+        position: absolute;
+        top: 20px;
+        left: 20px;
+        z-index: 10;
+        background: rgba(0, 0, 0, 0.8);
+        padding: 10px;
+        backdrop-filter: blur(10px);
+      }
+
+      .control-group {
+        margin-bottom: 20px;
+      }
+
+      label {
+        display: block;
+        margin-bottom: 5px;
+        color: #62d4e8;
+        font-size: 25px;
+        letter-spacing: 1px;
+      }
+
+      select,
+      button {
+        background: #000000;
+        color: #ffffff;
+        border: 1px solid #62d4e8;
+        padding: 8px 12px;
+        border-radius: 5px;
+        font-family: inherit;
+        width: 100%;
+        font-size: 18px;
+      }
+
+      button {
+        background: #000000;
+        cursor: pointer;
+        transition: all 0.3s ease;
+        margin: 5px 0;
+        font-size: 18px;
+      }
+
+      button:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 5px 15px rgba(0, 255, 136, 0.3);
+      }
+
+      .info-panel {
+        position: absolute;
+        top: 10px;
+        right: 10px;
+        background: rgba(0, 0, 0, 0.8);
+        padding: 15px;
+        backdrop-filter: blur(10px);
+        max-width: 300px;
+        font-size: 25px;
+      }
+
+      .stage-info {
+        margin-bottom: 10px;
+      }
+
+      .stage-title {
+        color: #62d4e8;
+        font-weight: thin;
+        margin-bottom: 5px;
+        font-size: 25px;
+      }
+
+      .stage-description {
+        font-size: 20px;
+        font-weight: thin;
+        line-height: 1.4;
+        color: #cccccc;
+      }
+
+      .timeline {
+        position: absolute;
+        bottom: 20px;
+        left: 50%;
+        transform: translateX(-50%);
+        background: rgba(6, 0, 36, 0.8);
+        padding: 15px 25px;
+        backdrop-filter: blur(10px);
+        font-size: 25px;
+      }
+
+      .stars {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        pointer-events: none;
+      }
+
+      .star {
+        position: absolute;
+        background: white;
+        border-radius: 50%;
+        animation: twinkle 3s infinite alternate;
+      }
+
+      @keyframes twinkle {
+        0% {
+          opacity: 0.3;
+        }
+        100% {
+          opacity: 1;
+        }
+      }
+
+      @keyframes pulse {
+        0%,
+        100% {
+          transform: scale(1);
+          opacity: 1;
+        }
+        50% {
+          transform: scale(1.1);
+          opacity: 0.8;
+        }
+      }
+
+      @keyframes collapse {
+        0% {
+          transform: scale(1);
+        }
+        100% {
+          transform: scale(0.1);
+        }
+      }
+
+      @keyframes explode {
+        0% {
+          transform: scale(1);
+          opacity: 1;
+        }
+        100% {
+          transform: scale(5);
+          opacity: 0;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="stars" id="starField"></div>
+    <canvas id="canvas"></canvas>
+    <div class="controls">
+      <div class="control-group">
+        <label>Star Mass (Solar Masses)</label>
+        <select id="massSelect">
+          <option value="0.5">0.5 M☉ (Red Dwarf)</option>
+          <option value="1" selected>1.0 M☉ (Sun-like)</option>
+          <option value="8">8.0 M☉ (Massive Star)</option>
+          <option value="25">25 M☉ (Super Massive)</option>
+        </select>
+      </div>
+      <button id="startBtn">Start Evolution</button>
+      <button id="resetBtn">Reset</button>
+      <button id="pauseBtn">Pause</button>
+    </div>
+    <div class="info-panel" id="infoPanel">
+      <div class="stage-info">
+        <div class="stage-title">Ready to Begin</div>
+        <div class="stage-description">
+          Select a star mass and click "Start Evolution" to view the complete
+          lifecycle of a star from birth to death.
+        </div>
+      </div>
+    </div>
+    <div class="timeline" id="timeline">Time: 0 years | Stage: Nebula</div>
+
+    <script>
+      const canvas = document.getElementById("canvas");
+      const ctx = canvas.getContext("2d");
+      const massSelect = document.getElementById("massSelect");
+      const startBtn = document.getElementById("startBtn");
+      const resetBtn = document.getElementById("resetBtn");
+      const pauseBtn = document.getElementById("pauseBtn");
+      const infoPanel = document.getElementById("infoPanel");
+      const timeline = document.getElementById("timeline");
+
+      let animationId;
+      let currentStage = 0;
+      let stageProgress = 0;
+      let starMass = 1;
+      let isRunning = false;
+
+      function resizeCanvas() {
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+      }
+      window.addEventListener("resize", resizeCanvas);
+      resizeCanvas();
+
+      function createStarField() {
+        const starField = document.getElementById("starField");
+        starField.innerHTML = "";
+        for (let i = 0; i < 100; i++) {
+          const star = document.createElement("div");
+          star.className = "star";
+          star.style.left = Math.random() * 100 + "%";
+          star.style.top = Math.random() * 100 + "%";
+          star.style.width = Math.random() * 3 + 1 + "px";
+          star.style.height = star.style.width;
+          star.style.animationDelay = Math.random() * 3 + "s";
+          starField.appendChild(star);
+        }
+      }
+
+      const evolutionStages = {
+        0.5: [
+          {
+            name: "Nebula",
+            duration: 1e6,
+            radius: 100,
+            color: "#4a4a6a",
+            description:
+              "Cold molecular cloud begins to collapse under gravity",
+          },
+          {
+            name: "Protostar",
+            duration: 1e7,
+            radius: 50,
+            color: "#ff6600",
+            description: "Nuclear fusion ignites in the core",
+          },
+          {
+            name: "Main Sequence",
+            duration: 1e12,
+            radius: 25,
+            color: "#ff4444",
+            description:
+              "Stable hydrogen burning phase lasting trillions of years",
+          },
+          {
+            name: "Red Dwarf Cooling",
+            duration: 1e13,
+            radius: 20,
+            color: "#cc2222",
+            description: "Gradually cools over cosmic time",
+          },
+        ],
+        1: [
+          {
+            name: "Nebula",
+            duration: 1e6,
+            radius: 100,
+            color: "#4a4a6a",
+            description:
+              "Cold molecular cloud begins to collapse under gravity",
+          },
+          {
+            name: "Protostar",
+            duration: 1e7,
+            radius: 80,
+            color: "#ff6600",
+            description: "Contracting and heating up before main sequence",
+          },
+          {
+            name: "Main Sequence",
+            duration: 1e10,
+            radius: 30,
+            color: "#ffff88",
+            description:
+              "Stable hydrogen burning in the core for ~10 billion years",
+          },
+          {
+            name: "Red Giant",
+            duration: 1e9,
+            radius: 80,
+            color: "#ff8844",
+            description:
+              "Helium flash and shell burning, star expands dramatically",
+          },
+          {
+            name: "Planetary Nebula",
+            duration: 1e5,
+            radius: 60,
+            color: "#88ffff",
+            description: "Outer layers expelled, hot core exposed",
+          },
+          {
+            name: "White Dwarf",
+            duration: 1e10,
+            radius: 8,
+            color: "#ffffff",
+            description: "Dense remnant slowly cooling over billions of years",
+          },
+        ],
+        8: [
+          {
+            name: "Nebula",
+            duration: 1e6,
+            radius: 100,
+            color: "#4a4a6a",
+            description:
+              "Cold molecular cloud begins to collapse under gravity",
+          },
+          {
+            name: "Protostar",
+            duration: 1e6,
+            radius: 100,
+            color: "#ff6600",
+            description: "Rapid contraction due to high mass",
+          },
+          {
+            name: "Main Sequence",
+            duration: 4e7,
+            radius: 40,
+            color: "#aaccff",
+            description: "Burns hydrogen rapidly due to high mass",
+          },
+          {
+            name: "Red Supergiant",
+            duration: 1e6,
+            radius: 120,
+            color: "#ff6644",
+            description: "Massive expansion as heavier elements fuse in core",
+          },
+          {
+            name: "Supernova",
+            duration: 1,
+            radius: 200,
+            color: "#ffffff",
+            description: "Catastrophic core collapse and explosion",
+          },
+          {
+            name: "Neutron Star",
+            duration: 1e15,
+            radius: 5,
+            color: "#ccccff",
+            description: "Ultra-dense remnant of neutrons",
+          },
+        ],
+        25: [
+          {
+            name: "Nebula",
+            duration: 1e6,
+            radius: 100,
+            color: "#4a4a6a",
+            description:
+              "Cold molecular cloud begins to collapse under gravity",
+          },
+          {
+            name: "Protostar",
+            duration: 1e5,
+            radius: 120,
+            color: "#ff6600",
+            description: "Very rapid contraction due to extreme mass",
+          },
+          {
+            name: "Main Sequence",
+            duration: 5e6,
+            radius: 60,
+            color: "#aaaaff",
+            description: "Extremely hot and bright, burns fuel very quickly",
+          },
+          {
+            name: "Hypergiant",
+            duration: 1e5,
+            radius: 200,
+            color: "#ff4444",
+            description: "Unstable, losing mass rapidly",
+          },
+          {
+            name: "Supernova",
+            duration: 1,
+            radius: 300,
+            color: "#ffffff",
+            description: "Most energetic explosion in the universe",
+          },
+          {
+            name: "Black Hole",
+            duration: 1e20,
+            radius: 15,
+            color: "#000000",
+            description: "Gravitational collapse creates singularity",
+          },
+        ],
+      };
+
+      function updateInfo(stage) {
+        const stageData = evolutionStages[starMass][stage];
+        infoPanel.innerHTML = `<div class="stage-info"><div class="stage-title">${stageData.name}</div><div class="stage-description">${stageData.description}</div></div>`;
+      }
+
+      function animate() {
+  if (!isRunning) return;
+  const stages = evolutionStages[starMass];
+  if (currentStage >= stages.length) {
+    isRunning = false;
+    startBtn.textContent = "Evolution Complete";
+    return;
+  } 
+
+  stageProgress += 0.004;
+
+  if (stageProgress >= 1) {
+    stageProgress = 0;
+    currentStage++;
+    if (currentStage < stages.length) {
+      updateInfo(currentStage);
+    }
+  }
+
+  // Update timeline info
+  if (currentStage < stages.length) {
+    const stage = stages[currentStage];
+    const elapsedYears = Math.round(stage.duration * stageProgress);
+    timeline.innerText = `Time: ${elapsedYears.toLocaleString()} years | Stage: ${stage.name}`;
+  } else {
+    timeline.innerText = `Time: Complete | Stage: Final`;
+  }
+
+  drawStar();
+  animationId = requestAnimationFrame(animate);
+}
+
+
+      function drawStar() {
+            const centerX = canvas.width / 2;
+            const centerY = canvas.height / 2;
+            const stages = evolutionStages[starMass];
+            
+            if (currentStage >= stages.length) return;
+            
+            const stage = stages[currentStage];
+            const radius = stage.radius * (canvas.height / 600);
+            
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            // Special effects for certain stages
+            if (stage.name === 'Supernova') {
+                // Explosion effect
+                const explosionRadius = radius * (1 + stageProgress * 3);
+                const gradient = ctx.createRadialGradient(centerX, centerY, 0, centerX, centerY, explosionRadius);
+                gradient.addColorStop(0, '#ffffff');
+                gradient.addColorStop(0.3, '#ffff88');
+                gradient.addColorStop(0.6, '#ff8844');
+                gradient.addColorStop(1, 'rgba(255, 136, 68, 0)');
+                
+                ctx.fillStyle = gradient;
+                ctx.beginPath();
+                ctx.arc(centerX, centerY, explosionRadius, 0, Math.PI * 2);
+                ctx.fill();
+                
+                // Shockwave
+                ctx.strokeStyle = `rgba(255, 255, 255, ${1 - stageProgress})`;
+                ctx.lineWidth = 3;
+                ctx.beginPath();
+                ctx.arc(centerX, centerY, explosionRadius * 1.2, 0, Math.PI * 2);
+                ctx.stroke();
+                
+            } else if (stage.name === 'Black Hole') {
+                // Event horizon
+                ctx.fillStyle = '#000000';
+                ctx.beginPath();
+                ctx.arc(centerX, centerY, radius, 0, Math.PI * 2);
+                ctx.fill();
+                
+                // Accretion disk
+                const diskGradient = ctx.createRadialGradient(centerX, centerY, radius, centerX, centerY, radius * 3);
+                diskGradient.addColorStop(0, 'rgba(255, 136, 68, 0.8)');
+                diskGradient.addColorStop(0.5, 'rgba(255, 68, 68, 0.4)');
+                diskGradient.addColorStop(1, 'rgba(255, 68, 68, 0)');
+                
+                ctx.fillStyle = diskGradient;
+                ctx.beginPath();
+                ctx.arc(centerX, centerY, radius * 3, 0, Math.PI * 2);
+                ctx.fill();
+                
+            } else if (stage.name === 'Planetary Nebula') {
+                // Central white dwarf
+                ctx.fillStyle = '#ffffff';
+                ctx.beginPath();
+                ctx.arc(centerX, centerY, radius * 0.2, 0, Math.PI * 2);
+                ctx.fill();
+                
+                // Nebula shell
+                const nebulaGradient = ctx.createRadialGradient(centerX, centerY, radius * 0.3, centerX, centerY, radius*2.5);
+                nebulaGradient.addColorStop(0, 'rgba(136, 255, 255, 0)');
+                nebulaGradient.addColorStop(0.3, 'rgba(136, 255, 255, 0.6)');
+                nebulaGradient.addColorStop(0.7, 'rgba(255, 136, 255, 0.4)');
+                nebulaGradient.addColorStop(1, 'rgba(255, 136, 255, 0)');
+                
+                ctx.fillStyle = nebulaGradient;
+                ctx.beginPath();
+                ctx.arc(centerX, centerY, radius*2.5, 0, Math.PI * 2);
+                ctx.fill();
+                
+            } else {
+                // Regular star
+                const gradient = ctx.createRadialGradient(centerX, centerY, 0, centerX, centerY, radius);
+                gradient.addColorStop(0, stage.color);
+                gradient.addColorStop(0.7, stage.color);
+                gradient.addColorStop(1, 'rgba(0, 0, 0, 0)');
+                
+                ctx.fillStyle = gradient;
+                ctx.beginPath();
+                ctx.arc(centerX, centerY, radius, 0, Math.PI * 2);
+                ctx.fill();
+                
+                // Pulsing effect for certain stages
+                if (stage.name === 'Red Giant' || stage.name === 'Red Supergiant' || stage.name === 'Hypergiant') {
+                    const pulseRadius = radius * (1 + Math.sin(Date.now() * 0.005) * 0.1);
+                    const pulseGradient = ctx.createRadialGradient(centerX, centerY, 0, centerX, centerY, pulseRadius);
+                    pulseGradient.addColorStop(0, stage.color);
+                    pulseGradient.addColorStop(1, 'rgba(255, 136, 68, 0)');
+                    
+                    ctx.fillStyle = pulseGradient;
+                    ctx.beginPath();
+                    ctx.arc(centerX, centerY, pulseRadius, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            }
+        }
+
+      function startEvolution() {
+        starMass = parseFloat(massSelect.value);
+        currentStage = 0;
+        stageProgress = 0;
+        isRunning = true;
+        updateInfo(0);
+        startBtn.textContent = "Running...";
+        animate();
+      }
+
+      function resetSimulation() {
+        isRunning = false;
+        if (animationId) cancelAnimationFrame(animationId);
+        currentStage = 0;
+        stageProgress = 0;
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        startBtn.textContent = "Start Evolution";
+        infoPanel.innerHTML = `<div class="stage-info"><div class="stage-title">Ready to Begin</div><div class="stage-description">Select a star mass and click "Start Evolution" to view the complete lifecycle of a star from birth to death.</div></div>`;
+      }
+
+      function pauseSimulation() {
+        isRunning = !isRunning;
+        pauseBtn.textContent = isRunning ? "Pause" : "Resume";
+        if (isRunning) animate();
+      }
+
+      startBtn.addEventListener("click", startEvolution);
+      resetBtn.addEventListener("click", resetSimulation);
+      pauseBtn.addEventListener("click", pauseSimulation);
+
+      createStarField();
+      resetSimulation();
+    </script>
+  </body>
+</html>
